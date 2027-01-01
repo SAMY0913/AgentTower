@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as flush } from 'node:timers/promises';
-import { connect, dispatch, initial, normalize } from './api.js';
+import { agentName, connect, dispatch, initial, normalize, removeProject } from './api.js';
 
 const empty = { projects: [], pending: [] };
 const agent = id => ({ id, name: id, status: 'working', model: 99 });
@@ -124,4 +124,41 @@ test('新项目派单带 projectName，审批后才建层', async t => {
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ pending: item }));
   assert.deepEqual(await dispatch('新任务', '', ' 新项目 '), { id: 'p2', text: '新任务', projectId: '', projectName: '新项目' });
   assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body), { text: '新任务', projectName: '新项目' });
+});
+
+test('员工按项目命名，旧名字仍可读', () => {
+  assert.equal(agentName('篝火', 1), '篝火1号');
+  assert.equal(agentName('AT', 1), 'AT1号');
+  assert.equal(agentName(' 篝火 ', 4), '篝火4号');
+  for (const args of [['', 1], [' ', 1], ['篝火', 0], ['篝火', 1.5], ['篝火', '1'], [null, 1]]) {
+    assert.throws(() => agentName(...args), TypeError);
+  }
+  const raw = { projects: [project('moon-campfire', [{ id: 'a', name: '篝火1号', status: 'working' },
+    { id: 'b', name: 'Muse子代理二号', status: 'done' }])], pending: [] };
+  assert.deepEqual(normalize(raw).projects[0].rooms[0].agents.map(x => x.name), ['篝火1号', 'Muse子代理二号']);
+});
+
+test('裁撤项目只发同源 JSON，拒绝空 id、假回执和请求失败', async t => {
+  const replies = [Response.json({ removed: { id: 'moon-campfire', status: 'removed' } }),
+    Response.json({ projectId: 'moon-campfire', status: 'removed' }),
+    Response.json({ removed: { id: 'other', status: 'removed' } }),
+    Response.json({ removed: { id: 'moon-campfire', status: 'pending' } }),
+    Response.json({ ok: true }), new Response('', { status: 403 })];
+  const mock = t.mock.method(globalThis, 'fetch', async () => {
+    if (!replies.length) throw new Error('offline');
+    return replies.shift();
+  });
+  for (const bad of ['', ' ', null, 1]) await assert.rejects(removeProject(bad), TypeError);
+  assert.equal(mock.mock.callCount(), 0);
+  assert.deepEqual(await removeProject(' moon-campfire '), { id: 'moon-campfire', status: 'removed' });
+  const [path, options] = mock.mock.calls[0].arguments;
+  assert.equal(path, '/api/remove-project');
+  assert.equal(options.method, 'POST');
+  assert.equal(options.mode, 'same-origin');
+  assert.equal(options.redirect, 'error');
+  assert.deepEqual(options.headers, { 'Content-Type': 'application/json' });
+  assert.deepEqual(JSON.parse(options.body), { projectId: 'moon-campfire' });
+  assert.deepEqual(await removeProject('moon-campfire'), { id: 'moon-campfire', status: 'removed' });
+  while (replies.length) await assert.rejects(removeProject('moon-campfire'));
+  await assert.rejects(removeProject('moon-campfire'), /offline/);
 });

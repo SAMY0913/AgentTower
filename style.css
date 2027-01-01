@@ -22,3 +22,20 @@ article p{margin:6px 0}
 textarea,select{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid #87b6b9;margin:6px 0 15px;background:white}
 @media(max-width:650px){header{gap:8px;padding:5px 5px 5px 10px;font-size:12px}#counts{gap:8px}#counts span{flex-direction:column;gap:1px}#sync{font-size:11px}header button{padding:10px}i{width:8px;height:8px;margin-right:2px}}
 @media(max-width:355px){header{gap:4px}#counts{gap:4px}header button{padding:8px 5px}}
+
+/* 苹果透明玻璃楼层选择器（main.js 使用）
+   .floor-selector 左侧竖向容器；.floor-swipe 每层滑动行；
+   .floor-btn 楼层按钮（总控/1F/2F…）；.floor-btn.active 选中态；
+   .floor-dismiss 右滑露出的红色玻璃裁撤按钮；
+   .floor-swipe.revealed 裁撤露出状态（点空白移除此类收回） */
+.floor-selector{position:absolute;left:max(12px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;z-index:5;padding:8px;border-radius:26px;background:rgba(255,255,255,.28);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.55);box-shadow:0 8px 28px rgba(18,60,92,.22),inset 0 1px 0 rgba(255,255,255,.65)}
+.floor-swipe{position:relative;display:flex;align-items:center;touch-action:pan-y}
+.floor-btn{position:relative;z-index:2;min-width:52px;padding:10px 14px;border-radius:20px;background:rgba(255,255,255,.35);color:#17455a;border:1px solid rgba(255,255,255,.6);-webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.7);transition:transform .35s cubic-bezier(.2,1.4,.3,1),background .2s;will-change:transform}
+.floor-btn:hover{background:rgba(255,255,255,.55)}
+.floor-btn.active{background:rgba(23,69,90,.82);color:#fff;border-color:rgba(255,255,255,.75)}
+.floor-dismiss{position:absolute;left:0;z-index:1;min-width:52px;padding:10px 14px;border-radius:20px;background:rgba(255,59,48,.78);color:#fff;border:1px solid rgba(255,255,255,.55);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.5);opacity:0;pointer-events:none;transition:opacity .2s}
+.floor-dismiss:hover{background:rgba(255,59,48,.92)}
+.floor-swipe.revealed .floor-dismiss{opacity:1;pointer-events:auto}
+.floor-swipe.revealed .floor-btn{transform:translateX(64px)}
+.floor-swipe.dragging .floor-btn{transition:none}
+@media(max-width:650px){.floor-selector{left:8px;padding:6px;gap:6px}.floor-btn,.floor-dismiss{min-width:46px;padding:8px 10px;font-size:13px}.floor-swipe.revealed .floor-btn{transform:translateX(56px)}}

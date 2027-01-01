@@ -107,6 +107,37 @@ export function connect(onSnapshot, onError) {
   };
 }
 
+// 员工按项目命名：项目简称 + N 号，如月球篝火的「篝火1号」、AgentTower 的「AT1号」。
+// 新项目招人时由主代理定简称、从 1 号编；normalize 只要求 name 非空，不强制格式，
+// 旧名字（如 Muse子代理一号）仍可读，不破坏现有数据。
+export function agentName(shortName, index) {
+  shortName = required(shortName, 'shortName').trim();
+  if (!Number.isInteger(index) || index < 1) throw new TypeError('index 必须是正整数');
+  return shortName + index + '号';
+}
+
+// 裁撤项目组：POST /api/remove-project，JSON 体 { projectId }（同源、需宿主鉴权/CSRF）。
+// 约定：只裁项目层，总控/奶蛙调度层不可裁（宿主应拒绝未知或总控 id）；
+// 裁撤只清理楼层与员工登记，做好的成果文件保留在宿主电脑上，项目记录归档可查；
+// 成功回执 { removed: { id, status: 'removed' } }（或等价 { id/projectId, status:'removed' }），
+// 之后的 snapshot 不再包含该项目层，其未处理 pending 由宿主一并清理或归档。
+export async function removeProject(projectId) {
+  projectId = required(projectId, 'projectId').trim();
+  const receipt = await request('/api/remove-project', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const entry = 'removed' in receipt ? receipt.removed : receipt;
+  const id = entry?.id ?? entry?.projectId;
+  if (entry?.status !== 'removed' || id !== projectId ||
+      entry?.ok === false || entry?.success === false || entry?.error) {
+    throw new Error('裁撤未确认');
+  }
+  return { id: projectId, status: 'removed' };
+}
+
 export async function dispatch(text, projectId, projectName) {
   // 已有项目传 projectId（一项目一层，不重复建层）；新项目传 projectName，
   // 审批通过后宿主新建一层。两者至少给一个。

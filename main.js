@@ -130,7 +130,57 @@ function frame(reset=false){
   orbit.update()
 }
 $('#overview').onclick=()=>focus(null)
+// 左侧竖向苹果毛玻璃楼层选择器：总控/1F/2F 动态，项目层可右拖裁撤
+const selector=document.createElement('nav');selector.className='floor-selector';selector.setAttribute('aria-label','楼层选择')
+document.body.append(selector)
+let revealed=null,demolish=null
+function collapseSwipe(){revealed?.classList.remove('revealed');revealed=null}
+document.addEventListener('pointerdown',e=>{if(revealed&&!selector.contains(e.target))collapseSwipe()},true)
+async function dismissProject(p,row){
+  if(!confirm(`裁撤「${p.name}」项目组？楼层将拆除，成果保留在奶使电脑上。`)){collapseSwipe();return}
+  collapseSwipe()
+  const i=data.projects.indexOf(p)
+  demolish={id:p.id,start:time}
+  try{await fetch('/api/remove-project',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({projectId:p.id})})}catch{}
+  setTimeout(()=>{
+    data.projects=data.projects.filter(x=>x.id!==p.id)
+    data.pending=data.pending.filter(x=>x.projectId!==p.id)
+    demolish=null;selection=null;build();frame(true);refresh()
+  },1200)
+  if(selection===i)selection=null
+}
+function renderSelector(){
+  selector.replaceChildren()
+  const mk=(label,idx,project)=>{
+    const row=document.createElement('div');row.className='floor-swipe'
+    if(project){
+      const del=document.createElement('button');del.className='floor-dismiss';del.textContent='裁撤'
+      del.onclick=()=>dismissProject(project,row);row.append(del)
+    }
+    const btn=document.createElement('button');btn.className='floor-btn'+(selection===idx?' active':'')
+    btn.textContent=label;btn.setAttribute('aria-label',project?`飞到 ${label} ${project.name}`:'总控回全景')
+    btn.onclick=()=>{if(row.classList.contains('revealed'))return collapseSwipe();collapseSwipe();focus(idx)}
+    if(project){
+      let sx=0,dx=0,drag=false
+      btn.addEventListener('pointerdown',e=>{sx=e.clientX;dx=0;drag=true;btn.setPointerCapture(e.pointerId)})
+      btn.addEventListener('pointermove',e=>{
+        if(!drag)return;dx=e.clientX-sx
+        if(dx>4){row.classList.add('dragging');btn.style.transform=`translateX(${Math.min(76,dx*.82)}px)`}
+      })
+      const end=()=>{
+        if(!drag)return;drag=false;row.classList.remove('dragging');btn.style.transform=''
+        if(dx>42){collapseSwipe();row.classList.add('revealed');revealed=row}
+        else if(dx<-18)collapseSwipe()
+      }
+      btn.addEventListener('pointerup',end);btn.addEventListener('pointercancel',end)
+    }
+    row.append(btn);selector.append(row)
+  }
+  mk('总控',null,null)
+  data.projects.forEach((p,i)=>mk((i+1)+'F',i,p))
+}
 function updateCutaway(){
+  renderSelector()
   $('#overview').hidden=selection===null
   levels.forEach((g,n)=>{
     g.visible=selection===null||n<=selection
@@ -160,7 +210,7 @@ canvas.addEventListener('pointerup',e=>{
   if(!obj)return
   if(action?.type==='pending'||action?.type==='board')return show(action)
   const i=obj.userData.index
-  if(action?.type==='mascot')return focus(i,true)
+  if(action?.type==='mascot')return show({type:'form'})
   if(selection!==i)return focus(i)
   if(action)return show(action)
   const p=data.projects[i]
@@ -306,9 +356,15 @@ function build(){
   const {g,car}=elevator(house,glass)
   const top=data.projects.length*pitch
   loops.push(t=>{
+    if(demolish){
+      const di=data.projects.findIndex(p=>p.id===demolish.id)
+      const du=ease(clamp((t-demolish.start)/1.2))
+      if(di>=0&&levels[di]){levels[di].scale.y=Math.max(.001,1-du);levels[di].position.y=di*pitch-du*.6}
+      levels.at(-1).position.y=top-du*pitch
+    }
     const u=flight?clamp((t-flight.start)/4):1
     const h=flight?pitch*(1-ease(clamp(u*2))):0
-    levels.at(-1).position.y=top-h
+    levels.at(-1).position.y=top-h-(demolish?ease(clamp((t-demolish.start)/1.2))*pitch:0)
     g.scale.y=top+1.02-h
     car.position.y=flight?Math.max(0,top-pitch)*clamp(u/.73):.08
     if(flight&&levels.length>1){
