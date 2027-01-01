@@ -9,7 +9,7 @@ const agent = id => ({ id, name: id, status: 'working', model: 99 });
 test('未连接、空楼、空房、无房均不补虚构数据', () => {
   assert.deepEqual(normalize(initial), initial);
   assert.deepEqual(initial.projects.map(p => [p.id, p.name, p.rooms.length, p.rooms[0].agents]),
-    [['studio', '创意工作室', 1, []], ['lab', '设备中心', 1, []]]);
+    [['studio','迷你社区'],['lab','调度工具'],['agenttower','AgentTower'],['game-dev','游戏开发'],['ai-tools','AI工具开发'],['creative','创意制作'],['daily','日常事务'],['muse','Muse子代理']].map(([id,name])=>[id,name,1,[]]));
   assert.deepEqual(normalize(empty), empty);
   const raw = structuredClone(initial);
   raw.projects[0].rooms = [];
@@ -44,7 +44,7 @@ test('状态白名单、待确认与字段校验', () => {
   raw.pending = [{ id: 'p', text: '测试', extra: true }];
   const result = normalize(raw);
   assert.deepEqual(result.projects[0].rooms[0].agents.map(x => x.status), [...states, 'unknown']);
-  assert.deepEqual(result.pending, [{ id: 'p', text: '测试' }]);
+  assert.deepEqual(result.pending, [{ id: 'p', text: '测试', projectId: '' }]);
   for (const value of [null, {}, [], { ...empty, projects: [null] },
     { ...empty, pending: [{ id: ' ', text: 'x' }] }, { ...raw, projects: raw.projects.concat(raw.projects) }]) {
     assert.throws(() => normalize(value), TypeError);
@@ -90,8 +90,8 @@ test('轮询立即启动、3 秒重试、慢请求互斥、停止后忽略迟到
   assert.equal(errors.length, 2);
 });
 
-test('派发只发同源 JSON，拒绝只读、空文本、假回执和请求失败', async t => {
-  const item = { id: 'p1', text: '任务' };
+test('派发只发同源 JSON，任意项目可派，拒绝空项目、空文本、假回执和请求失败', async t => {
+  const item = { id: 'p1', text: '任务', projectId: '' };
   const confirmed = { ...item, status: 'pending' };
   const replies = [Response.json({ pending: confirmed }, { status: 202 }), Response.json(confirmed),
     Response.json(item), Response.json({ pending: item }),
@@ -103,7 +103,7 @@ test('派发只发同源 JSON，拒绝只读、空文本、假回执和请求失
     if (!replies.length) throw new Error('offline');
     return replies.shift();
   });
-  for (const args of [[' ', 'studio'], ['x', 'lab'], ['x', 'other']]) {
+  for (const args of [[' ', 'studio'], ['x', ''], ['x', ' ']]) {
     await assert.rejects(dispatch(...args));
   }
   assert.equal(mock.mock.callCount(), 0);

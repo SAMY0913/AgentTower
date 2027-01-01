@@ -62,7 +62,7 @@ function show(action){
     title('提交到待确认箱')
     const form=node(body,'form',''),select=node(form,'select','')
     select.setAttribute('aria-label','所属项目')
-    for(const p of data.projects)if(p.id==='studio')node(select,'option',p.name).value=p.id
+    for(const p of data.projects)node(select,'option',p.name).value=p.id
     const input=node(form,'textarea','')
     input.required=true;input.rows=4;input.placeholder='描述任务和验收要求'
     const button=node(form,'button','提交确认'),notice=node(form,'p','')
@@ -98,7 +98,6 @@ function show(action){
     const project=data.projects.find(p=>p.id===action.p)
     const room=project?.rooms.find(r=>r.id===action.r)
     title(room?.title||'房间已移除')
-    if(project?.id==='lab')info('设备中心 · 只读')
     const matching=room?.agents.filter(a=>!action.a||action.a===a.id)||[]
     list(matching)
     if(!matching.length)info('暂无上报')
@@ -180,7 +179,7 @@ function character(g,a,x,z,index,arriving,preview,cell){
   const start=previous&&previous.status===a.status?previous.start:time
   motion.set(key,{status:a.status,start,build:house.id})
   const short=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,n-1).join('')+'…':s
-  const tag=preview?null:panel(person,0,1.53,0,Math.min(cell,2.07),.43,short(a.name,6)+' · '+palette[a.status][0],palette[a.status][1],'#113044')
+  const tag=preview?null:panel(person,0,1.53,0,Math.min(cell,2.07),.43,short(a.name.replace(/^Muse子代理/,''),6)+' · '+palette[a.status][0],palette[a.status][1],'#113044')
   const summary=a.blocker||a.task
   const detail=summary?panel(person,0,1.97,0,Math.min(cell,2.65),.39,short(summary,11)):null
   loops.push(t=>{

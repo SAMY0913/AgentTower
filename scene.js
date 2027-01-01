@@ -428,7 +428,6 @@ export function floor(parent,index,project,glass,sleep,mascot){
   box(p,glass,0,.31,3.45,13.26,.61,.04)
   box(p,trim,0,.62,3.45,13.36,.085,.105)
   panel(p,-4.53,index?.06:.325,3.62,3.94,.73,(roof?'RF':index+1+'F')+'  '+(roof?'调度大厅':project.name),ink)
-  if(tools)panel(p,-1.92,.06,3.63,1.06,.58,'只读','#ffce62',ink)
   if(roof){
     for(let x of [-2,2])tube(p,ink,x,1.48,-2.63,.1,2.96,.1)
     panel(p,0,3.11,-2.54,6.5,1.76,'奶蛙公司',null,'#ffda2e',210).material.side=T.FrontSide

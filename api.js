@@ -2,9 +2,10 @@ const statuses = new Set(['idle', 'working', 'blocked', 'review', 'done', 'retur
 
 export const initial = {
   projects: [
-    { id: 'studio', name: '创意工作室', rooms: [{ id: 'main', title: '创意工作室', agents: [] }] },
-    { id: 'lab', name: '设备中心', rooms: [{ id: 'main', title: '设备中心（只读）', agents: [] }] },
-  ],
+    ['studio', '迷你社区'], ['lab', '调度工具'], ['agenttower', 'AgentTower'],
+    ['game-dev', '游戏开发'], ['ai-tools', 'AI工具开发'], ['creative', '创意制作'],
+    ['daily', '日常事务'], ['muse', 'Muse子代理'],
+  ].map(([id, name]) => ({ id, name, rooms: [{ id: 'main', title: name, agents: [] }] })),
   pending: [],
 };
 
@@ -46,7 +47,7 @@ function assistantModel(id) {
 }
 
 function pendingItem(entry, path) {
-  return { id: required(record(entry, path).id, path + '.id'), text: required(entry.text, path + '.text') };
+  return { id: required(record(entry, path).id, path + '.id'), text: required(entry.text, path + '.text'), projectId: string(entry.projectId ?? '', path + '.projectId') };
 }
 
 export function normalize(raw) {
@@ -114,7 +115,7 @@ export function connect(onSnapshot, onError) {
 }
 
 export async function dispatch(text, projectId) {
-  if (projectId !== 'studio') throw new Error('项目只读或未知');
+  projectId = required(projectId, 'projectId').trim();
   text = required(text, 'text').trim();
   const receipt = await request('/api/dispatch', {
     method: 'POST',
