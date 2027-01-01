@@ -5,19 +5,18 @@ import { connect, dispatch, initial, normalize } from './api.js';
 
 const empty = { projects: [], pending: [] };
 const agent = id => ({ id, name: id, status: 'working', model: 99 });
+const project = (id, agents = []) => ({ id, name: id, rooms: [{ id: 'main', title: id, agents }] });
 
 test('未连接、空楼、空房、无房均不补虚构数据', () => {
   assert.deepEqual(normalize(initial), initial);
-  assert.deepEqual(initial.projects.map(p => [p.id, p.name, p.rooms.length, p.rooms[0].agents]),
-    [['studio','迷你社区'],['lab','调度工具'],['agenttower','AgentTower'],['game-dev','游戏开发'],['ai-tools','AI工具开发'],['creative','创意制作'],['daily','日常事务'],['muse','Muse子代理']].map(([id,name])=>[id,name,1,[]]));
+  assert.deepEqual(initial, { projects: [], pending: [] }); // 一开始只有奶蛙调度大厅一层
   assert.deepEqual(normalize(empty), empty);
-  const raw = structuredClone(initial);
-  raw.projects[0].rooms = [];
+  const raw = { projects: [{ id: 'p1', name: '项目一', rooms: [] }], pending: [] };
   assert.deepEqual(normalize(raw), raw);
 });
 
 test('每房主代理按项目绑定，子代理重排、增删后绑定稳定', () => {
-  const raw = structuredClone(initial);
+  const raw = { projects: [project('mini'), project('tools')], pending: [] };
   const [mini, tools] = raw.projects;
   mini.rooms.push({ id: 'second', title: '2', agents: [agent('another')] });
   tools.rooms[0].agents = [agent('tool')];
@@ -27,7 +26,7 @@ test('每房主代理按项目绑定，子代理重排、增删后绑定稳定',
   const [a, b] = normalize(raw).projects;
   assert.deepEqual(raw, before);
   assert.deepEqual(a.rooms.map(r => r.agents[0].model), [0, 0]);
-  assert.equal(b.rooms[0].agents[0].model, 1);
+  assert.equal(b.rooms[0].agents[0].model, 0);
   const models = new Map(a.rooms[0].agents.slice(1).map(x => [x.id, x.model]));
   assert.deepEqual(new Set(models.values()), new Set([2, 3, 4, 5]));
   mini.rooms[0].agents = [agent('main'), agent('new'), ...subs.slice(1).reverse()];
@@ -37,14 +36,14 @@ test('每房主代理按项目绑定，子代理重排、增删后绑定稳定',
 });
 
 test('状态白名单、待确认与字段校验', () => {
-  const raw = structuredClone(initial);
+  const raw = { projects: [project('p1')], pending: [] };
   const states = ['idle', 'working', 'blocked', 'review', 'done', 'returned', 'unknown'];
   const room = raw.projects[0].rooms[0];
   room.agents = [...states, 'bad'].map(status => ({ ...agent(status), status }));
   raw.pending = [{ id: 'p', text: '测试', extra: true }];
   const result = normalize(raw);
   assert.deepEqual(result.projects[0].rooms[0].agents.map(x => x.status), [...states, 'unknown']);
-  assert.deepEqual(result.pending, [{ id: 'p', text: '测试', projectId: '' }]);
+  assert.deepEqual(result.pending, [{ id: 'p', text: '测试', projectId: '', projectName: '' }]);
   for (const value of [null, {}, [], { ...empty, projects: [null] },
     { ...empty, pending: [{ id: ' ', text: 'x' }] }, { ...raw, projects: raw.projects.concat(raw.projects) }]) {
     assert.throws(() => normalize(value), TypeError);
@@ -91,7 +90,7 @@ test('轮询立即启动、3 秒重试、慢请求互斥、停止后忽略迟到
 });
 
 test('派发只发同源 JSON，任意项目可派，拒绝空项目、空文本、假回执和请求失败', async t => {
-  const item = { id: 'p1', text: '任务', projectId: '' };
+  const item = { id: 'p1', text: '任务', projectId: '', projectName: '' };
   const confirmed = { ...item, status: 'pending' };
   const replies = [Response.json({ pending: confirmed }, { status: 202 }), Response.json(confirmed),
     Response.json(item), Response.json({ pending: item }),
@@ -103,7 +102,7 @@ test('派发只发同源 JSON，任意项目可派，拒绝空项目、空文本
     if (!replies.length) throw new Error('offline');
     return replies.shift();
   });
-  for (const args of [[' ', 'studio'], ['x', ''], ['x', ' ']]) {
+  for (const args of [[' ', 'studio'], ['x', ''], ['x', '', ' ']]) {
     await assert.rejects(dispatch(...args));
   }
   assert.equal(mock.mock.callCount(), 0);
@@ -118,4 +117,11 @@ test('派发只发同源 JSON，任意项目可派，拒绝空项目、空文本
   assert.deepEqual(await dispatch('任务', 'studio'), item);
   while (replies.length) await assert.rejects(dispatch('任务', 'studio'));
   await assert.rejects(dispatch('任务', 'studio'), /offline/);
+});
+
+test('新项目派单带 projectName，审批后才建层', async t => {
+  const item = { id: 'p2', text: '新任务', projectId: '', projectName: '新项目', status: 'pending' };
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({ pending: item }));
+  assert.deepEqual(await dispatch('新任务', '', ' 新项目 '), { id: 'p2', text: '新任务', projectId: '', projectName: '新项目' });
+  assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body), { text: '新任务', projectName: '新项目' });
 });

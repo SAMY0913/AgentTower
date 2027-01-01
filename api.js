@@ -1,13 +1,7 @@
 const statuses = new Set(['idle', 'working', 'blocked', 'review', 'done', 'returned', 'unknown']);
 
-export const initial = {
-  projects: [
-    ['studio', '迷你社区'], ['lab', '调度工具'], ['agenttower', 'AgentTower'],
-    ['game-dev', '游戏开发'], ['ai-tools', 'AI工具开发'], ['creative', '创意制作'],
-    ['daily', '日常事务'], ['muse', 'Muse子代理'],
-  ].map(([id, name]) => ({ id, name, rooms: [{ id: 'main', title: name, agents: [] }] })),
-  pending: [],
-};
+// 一开始只有奶蛙调度大厅一层；接受派单新建项目后，snapshot 才出现项目层。
+export const initial = { projects: [], pending: [] };
 
 function record(value, path) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -47,7 +41,7 @@ function assistantModel(id) {
 }
 
 function pendingItem(entry, path) {
-  return { id: required(record(entry, path).id, path + '.id'), text: required(entry.text, path + '.text'), projectId: string(entry.projectId ?? '', path + '.projectId') };
+  return { id: required(record(entry, path).id, path + '.id'), text: required(entry.text, path + '.text'), projectId: string(entry.projectId ?? '', path + '.projectId'), projectName: string(entry.projectName ?? '', path + '.projectName') };
 }
 
 export function normalize(raw) {
@@ -65,8 +59,7 @@ export function normalize(raw) {
           status: statuses.has(agent.status) ? agent.status : 'unknown',
           task: string(agent.task ?? '', key + '.task'),
           blocker: string(agent.blocker ?? '', key + '.blocker'),
-          model: index === 0 && project.id === 'studio' ? 0
-            : index === 0 && project.id === 'lab' ? 1 : assistantModel(agent.id),
+          model: index === 0 ? 0 : assistantModel(agent.id),
         })),
       })),
     })),
@@ -114,13 +107,17 @@ export function connect(onSnapshot, onError) {
   };
 }
 
-export async function dispatch(text, projectId) {
-  projectId = required(projectId, 'projectId').trim();
+export async function dispatch(text, projectId, projectName) {
+  // 已有项目传 projectId（一项目一层，不重复建层）；新项目传 projectName，
+  // 审批通过后宿主新建一层。两者至少给一个。
+  projectId = string(projectId ?? '', 'projectId').trim();
+  projectName = string(projectName ?? '', 'projectName').trim();
+  if (!projectId && !projectName) throw new TypeError('projectId/projectName 至少给一个');
   text = required(text, 'text').trim();
   const receipt = await request('/api/dispatch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, projectId }),
+    body: JSON.stringify({ text, ...(projectId ? { projectId } : {}), ...(projectName ? { projectName } : {}) }),
     signal: AbortSignal.timeout(10000),
   });
   const entry = 'pending' in receipt ? receipt.pending : receipt;
@@ -130,5 +127,6 @@ export async function dispatch(text, projectId) {
   }
   const item = pendingItem(entry, 'pending');
   if (item.text !== text) throw new Error('待确认回执内容不一致');
+  if (projectName && item.projectName && item.projectName !== projectName) throw new Error('待确认回执项目不一致');
   return item;
 }

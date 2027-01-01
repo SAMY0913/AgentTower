@@ -62,24 +62,29 @@ function show(action){
     title('提交到待确认箱')
     const form=node(body,'form',''),select=node(form,'select','')
     select.setAttribute('aria-label','所属项目')
+    node(select,'option','＋ 新建项目（一项目一层）').value=''
     for(const p of data.projects)node(select,'option',p.name).value=p.id
+    const nameInput=node(form,'input','')
+    nameInput.placeholder='新项目名（选已有项目时不用填）'
+    nameInput.setAttribute('aria-label','新项目名')
     const input=node(form,'textarea','')
     input.required=true;input.rows=4;input.placeholder='描述任务和验收要求'
     const button=node(form,'button','提交确认'),notice=node(form,'p','')
     button.dataset.busy='0'
     function syncForm(){
       if(button.dataset.busy==='1')return
-      button.disabled=!online||!select.value||!data.projects.some(p=>p.id===select.value)
-      if(button.disabled)notice.textContent=online?'暂无可派单项目':'尚未连接控制台，暂时无法提交。'
+      nameInput.hidden=!!select.value
+      button.disabled=!online||(!select.value&&!nameInput.value.trim())
+      if(button.disabled)notice.textContent=online?'填新项目名，或选已有项目':'尚未连接控制台，暂时无法提交。'
       else if(notice.textContent.startsWith('尚未连接'))notice.textContent=''
     }
-    form.sync=syncForm;syncForm()
+    form.sync=syncForm;select.onchange=syncForm;nameInput.oninput=syncForm;syncForm()
     form.onsubmit=async e=>{
       e.preventDefault()
       if(!input.value.trim()||button.disabled)return
       button.dataset.busy='1';button.disabled=true;notice.textContent='等待回执…'
       try{
-        const item=await dispatch(input.value,select.value)
+        const item=await dispatch(input.value,select.value,nameInput.value.trim())
         if(!data.pending.some(x=>x.id===item.id)){data.pending.push(item);build()}
         if(opened===action)show({type:'pending'})
       }catch{notice.textContent='未取得有效回执，请先核对待确认箱。';button.dataset.busy='0';syncForm()}
@@ -87,7 +92,7 @@ function show(action){
   }else if(action.type==='pending'){
     title('待确认箱')
     if(!data.pending.length)info(received?'暂无待确认事项':'等待控制台连接')
-    for(const item of data.pending)node(body,'article',item.text)
+    for(const item of data.pending)node(body,'article',(item.projectName||data.projects.find(p=>p.id===item.projectId)?.name||'项目')+' · '+item.text)
   }else if(action.type==='board'){
     title('总便利贴看板')
     for(const p of data.projects)for(const r of p.rooms){
@@ -182,9 +187,11 @@ function character(g,a,x,z,index,arriving,preview,cell){
   const tag=preview?null:panel(person,0,1.53,0,Math.min(cell,2.07),.43,short(a.name.replace(/^Muse子代理/,''),6)+' · '+palette[a.status][0],palette[a.status][1],'#113044')
   const summary=a.blocker||a.task
   const detail=summary?panel(person,0,1.97,0,Math.min(cell,2.65),.39,short(summary,11)):null
+  const sign=a.status==='review'?panel(person,0,2.42,0,1.5,.42,'等 Sam 验收','#ffbe29','#113044')
+    :a.status==='blocked'?panel(person,0,2.42,0,.55,.55,'！','#ff645c','#ffffff'):null
   loops.push(t=>{
     const u=t-start
-    const f=arriving&&flight?clamp((t-flight.start)/3):1
+    const f=arriving&&flight?clamp((t-flight.start)/4):1
     const away=idle?clamp((u-(arriving?3:0))/2.8):back?1-clamp(u/3):0
     const k=clamp((f-.73)/.27)
     // Leave the lift along the side, then follow the unobstructed front aisle.
@@ -197,10 +204,17 @@ function character(g,a,x,z,index,arriving,preview,cell){
       person.position.y=.052-outside*index*pitch
       person.position.z=T.MathUtils.lerp(z,0,ease(clamp((away-.18)/.05)))+5.45*ease(clamp((away-.68)/.26))
     }
-    model.position.y=done?.36*Math.abs(Math.sin(u*5)):idle||back&&away?.045*Math.abs(Math.sin(t*5)):0
+    const seated=(a.status==='working'||back)&&!away
+    model.position.y=done?.36*Math.abs(Math.sin(u*5)):seated?-.34:idle||back&&away?.045*Math.abs(Math.sin(t*5)):0
+    model.rotation.y=seated?Math.PI:.18
     model.rotation.z=idle?.06*Math.sin(t*5):a.status==='blocked'?.1:0
-    model.rotation.x=a.status==='working'||back?.1+.08*Math.sin(6*t):0
-    for(const [arm,rest] of arms)arm.rotation.z=rest+(arm.name.startsWith('ArmL')?1:-1)*(done?2.25+.3*Math.sin(t*8):a.status==='review'?.92:0)
+    model.rotation.x=seated?.12+.03*Math.sin(6*t):0
+    for(const [arm,rest] of arms){
+      arm.rotation.z=rest+(arm.name.startsWith('ArmL')?1:-1)*(done?2.25+.3*Math.sin(t*8):a.status==='review'||a.status==='blocked'?.92:0)
+      // 坐工位敲键盘：双臂前伸、交替敲击
+      arm.rotation.x=seated?-.95+.28*Math.sin(11*t+(arm.name.startsWith('ArmL')?0:Math.PI)):0
+    }
+    if(sign){sign.quaternion.copy(camera.quaternion);sign.position.y=2.42+.06*Math.sin(t*3)}
     if(tag){
       tag.quaternion.copy(camera.quaternion)
       if(done)tag.position.y=1.53+model.position.y
@@ -233,10 +247,36 @@ function build(){
       continue
     }
     const n=p.rooms.length
+    if(flight?.id===p.id){
+      // 模拟经营式建层：脚手架 + 吊车，约 4 秒后撤场
+      const site=group(g,0,0,2.95),pole='#e8873a'
+      for(const x of [-6.2,-3.1,0,3.1,6.2])box(site,pole,x,1.6,0,.09,3.2,.09)
+      for(const y of [.8,1.7,2.6,3.15])box(site,pole,0,y,0,12.6,.08,.08)
+      for(const x of [-4.65,-1.55,1.55,4.65])box(site,'#f2b04e',x,1.7,0,.06,2.6,.06).rotation.z=.5
+      const crane=group(site,6.9,0,-.4)
+      box(crane,'#f5a623',0,2.6,0,.22,5.2,.22)
+      const arm=group(crane,0,5.15,0)
+      box(arm,'#f5a623',-2.6,0,0,5.6,.16,.16)
+      box(arm,'#153d52',.5,-.35,0,.7,.7,.5)
+      const hook=group(arm,-4.6,0,0)
+      box(hook,'#153d52',0,-1,0,.05,2,.05)
+      box(hook,'#ffcf87',0,-2.25,0,1.1,.5,.7)
+      loops.push(t=>{
+        const u=clamp((t-flight.start)/4)
+        site.visible=u<1
+        arm.rotation.y=.35*Math.sin(u*Math.PI*2)
+        hook.position.y=-.6*Math.abs(Math.sin(u*Math.PI*3))
+        site.position.y=-.4*(1-ease(clamp(u*1.4)))
+      })
+    }
     p.rooms.forEach((r,j)=>{
       const x=-6.5+13*(j+.5)/n
       const room=group(g,x,0,0)
       room.userData.action={p:p.id,r:r.id}
+      if(flight?.id===p.id)loops.push(t=>{
+        const u=ease(clamp(((t-flight.start)/4-.35-j*.12)/.45))
+        room.scale.setScalar(Math.max(.001,u))
+      })
       if(n>1){
         if(j)box(room,'#fff3ca',-6.5/n,1.27,-.48,.07,2.54,5.74)
         const columns=Math.max(1,Math.floor(6/n))
@@ -255,7 +295,10 @@ function build(){
         const location=group(room)
         location.userData.action={p:p.id,r:r.id,a:a.id}
         const px=n===1&&people.length<=2?[-1.91,1.9][k]:((k+.5)/people.length-.5)*10.3/n
-        character(location,a,px,1.85,i,flight?.id===p.id&&!k&&!j,preview,10/(n*people.length))
+        // working 坐到工位椅子上（桌位与 scene.js 布局对应），其余站前排
+        const seats=[[-2.65,-1.31],[-.97,-1.31],[.97,-1.31],[2.65,-1.31],[-2.65,1.08],[-.97,1.08],[.97,1.08],[2.65,1.08]]
+        const seat=(a.status==='working'||a.status==='returned')&&n===1?seats[k%seats.length]:null
+        character(location,a,seat?seat[0]:px,seat?seat[1]:1.85,i,flight?.id===p.id&&!k&&!j,preview,10/(n*people.length))
       })
     })
   }
@@ -263,7 +306,7 @@ function build(){
   const {g,car}=elevator(house,glass)
   const top=data.projects.length*pitch
   loops.push(t=>{
-    const u=flight?clamp((t-flight.start)/3):1
+    const u=flight?clamp((t-flight.start)/4):1
     const h=flight?pitch*(1-ease(clamp(u*2))):0
     levels.at(-1).position.y=top-h
     g.scale.y=top+1.02-h
@@ -297,12 +340,14 @@ new GLTFLoader().load('./assets/naigua.glb',gltf=>{mascot=gltf.scene;build()})
 new GLTFLoader().load('./assets/crew.glb',gltf=>{crew=gltf.scene;build()})
 const stop=connect(snapshot=>{
   online=true
+  const wasReceived=received
   const changed=!received||JSON.stringify(snapshot)!==JSON.stringify(data)
   received=true
   if(changed){
-    const grew=snapshot.projects.length>data.projects.length
+    const fresh=wasReceived?snapshot.projects.find(p=>!data.projects.some(x=>x.id===p.id)):null
     if(!snapshot.projects.some(p=>p.id===flight?.id))flight=null
-    if(grew){view=null;flight={id:snapshot.projects.at(-1).id,start:time};selection=null}
+    if(fresh){view=null;flight={id:fresh.id,start:time};selection=null}
+    const grew=!!fresh
     data=snapshot;build();frame(grew)
   }
   refresh()
