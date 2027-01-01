@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>奶蛙公司 · AgentTower</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<body>
+<canvas id="world" aria-label="奶蛙公司三维大楼，拖动旋转，双指缩放平移，轻点楼层查看"></canvas>
+<header><span id="sync" role="status">连接中</span><div id="counts"></div><button id="send">＋ 派单</button></header>
+<button id="overview" hidden>返回全景</button>
+<dialog><button id="close" aria-label="关闭">×</button><section></section></dialog>
+<noscript>请启用 JavaScript 和 WebGL 2。</noscript>
+<script type="module" src="./main.js"></script>
+</body></html>

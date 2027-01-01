@@ -1,0 +1,5 @@
+{
+  "name":"agent-tower","private":true,"type":"module",
+  "scripts":{"start":"node serve.mjs","test":"node --test *.test.mjs"},
+  "dependencies":{"three":"0.188.0"}
+}
